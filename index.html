@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>F1 Bunny GP - Final Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body { 
+            margin: 0; overflow: hidden; background-color: #111; color: white; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+        }
+        #game-container { position: relative; width: 100vw; height: 100vh; }
+        
+        #video-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 0; overflow: hidden; background: #000;
+            display: flex; align-items: center; justify-content: center;
+        }
+        #main-video {
+            min-width: 100%; min-height: 100%; width: auto; height: auto;
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); object-fit: cover;
+            filter: brightness(0.5);
+        }
+
+        #canvas-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; background: transparent; pointer-events: none; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; }
+        .interactive { pointer-events: auto; }
+
+        /* ALERTS */
+        #alert-overlay {
+            position: absolute; top: 20%; width: 100%; text-align: center;
+            font-size: 3rem; font-weight: 900; display: none;
+            text-shadow: 2px 2px 0 #000; z-index: 50;
+            animation: pulse 0.5s infinite;
+        }
+        .alert-sc { color: #FFA500; background: rgba(0,0,0,0.5); padding: 10px; }
+        .alert-crash { color: #FF0000; background: rgba(0,0,0,0.8); font-size: 4rem; top: 40%; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+
+        /* TIMER */
+        #timer-overlay {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            text-align: center; z-index: 100; display: none;
+        }
+        .timer-text { font-size: 6rem; font-weight: 900; color: #fff; text-shadow: 0 0 20px rgba(0,0,0,0.8); }
+        .timer-label { font-size: 1.2rem; color: #aaa; background: rgba(0,0,0,0.5); padding: 5px 15px; border-radius: 5px; }
+        #skip-btn {
+            background: rgba(255, 255, 255, 0.2); border: 1px solid white; color: white;
+            padding: 10px 20px; margin-top: 20px; cursor: pointer; font-weight: bold;
+            pointer-events: auto; border-radius: 5px;
+        }
+
+        /* LIGHTS */
+        #lights-container {
+            position: absolute; top: 15%; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 10px; background: #1a1a1a; padding: 15px 25px; 
+            border-radius: 15px; border: 2px solid #333;
+            z-index: 100; display: none;
+        }
+        .light-column { display: flex; flex-direction: column; gap: 5px; background: #000; padding: 5px; border-radius: 5px; }
+        .light-bulb { width: 40px; height: 40px; border-radius: 50%; background: #333; border: 2px solid #111; }
+        .light-bulb.on { background: #ff0000; box-shadow: 0 0 30px #ff0000; }
+
+        /* HUD */
+        .race-info {
+            position: absolute; top: max(20px, env(safe-area-inset-top)); left: max(20px, env(safe-area-inset-left));
+            background: rgba(0,0,0,0.6); padding: 10px 20px;
+            border-left: 4px solid #ff0000; border-radius: 0 10px 10px 0;
+        }
+        .lap-text { font-size: 1.5rem; font-weight: 900; font-style: italic; line-height: 1; }
+        .pos-text { font-size: 1rem; color: #00ffcc; font-weight: bold; }
+        #status-msg { text-transform: uppercase; letter-spacing: 1px; font-weight: bold; font-size: 0.8rem; }
+
+        .dashboard {
+            position: absolute; bottom: max(20px, env(safe-area-inset-bottom)); right: max(20px, env(safe-area-inset-right));
+            background: rgba(0, 0, 0, 0.8); border: 1px solid #444; border-radius: 10px;
+            padding: 10px; transform: scale(0.8); transform-origin: bottom right;
+            display: flex; gap: 15px; align-items: center;
+        }
+        .gauge-box { display: flex; flex-direction: column; align-items: center; }
+        .value { font-size: 1.5rem; font-weight: bold; font-family: monospace; }
+        .label { font-size: 0.6rem; color: #aaa; text-transform: uppercase; }
+        .rpm-bar-container { width: 100px; height: 5px; background: #333; margin-top: 2px; }
+        .rpm-bar { height: 100%; width: 0%; background: linear-gradient(90deg, green, red); }
+
+        /* CONTROLS */
+        .controls-area {
+            position: absolute; bottom: max(20px, env(safe-area-inset-bottom)); 
+            left: 50%; transform: translateX(-50%); display: flex; gap: 20px; align-items: flex-end;
+            width: 100%; justify-content: center; padding-bottom: 10px; pointer-events: none;
+        }
+        .controls-area > * { pointer-events: auto; } 
+        
+        .game-btn {
+            background: rgba(255, 255, 255, 0.15); border: 1px solid rgba(255,255,255,0.5); color: white;
+            border-radius: 50%; width: 60px; height: 60px; display: flex; align-items: center; justify-content: center;
+            font-weight: bold; cursor: pointer; backdrop-filter: blur(4px);
+        }
+        .game-btn:active { background: white; color: black; transform: scale(0.95); }
+        .pedal { border-radius: 10px; width: 55px; height: 85px; }
+        .pedal.gas { border-color: #00ff00; background: rgba(0, 255, 0, 0.2); }
+        .pedal.brake { border-color: #ff0000; background: rgba(255, 0, 0, 0.2); }
+
+        #steering-zone {
+            position: absolute; top: 0; left: 0; width: 100%; height: 80%; z-index: 5; cursor: crosshair;
+        }
+
+        /* MENU */
+        #start-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(10,10,10,0.98); z-index: 50;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            overflow-y: auto;
+        }
+        .config-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+            background: #1a1a1a; padding: 15px; border-radius: 15px; width: 90%; max-width: 400px;
+        }
+        .conf-item { display: flex; flex-direction: column; gap: 2px; }
+        .conf-label { font-size: 0.7rem; color: #aaa; font-weight: bold; }
+        .conf-input { background: #333; border: 1px solid #555; color: white; padding: 5px; border-radius: 5px; }
+        .start-btn {
+            background: linear-gradient(90deg, #ff0000, #ff4400); color: white; border: none; padding: 15px 50px;
+            font-size: 1.5rem; font-weight: 900; font-style: italic; border-radius: 50px; cursor: pointer;
+            margin-bottom: 40px; margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- START SCREEN -->
+    <div id="start-screen">
+        <h1 class="text-3xl md:text-5xl font-black mb-2 text-white italic tracking-tighter text-center mt-4">F1 <span class="text-red-600">BUNNY</span> GP</h1>
+        <div class="config-grid">
+            <div class="conf-item"><label class="conf-label">Rivales</label><input type="number" id="conf-rivals" class="conf-input" value="10" min="2" max="19"></div>
+            <div class="conf-item"><label class="conf-label">Tu Posición (P)</label>
+                <input type="number" id="conf-pos" class="conf-input" value="20" min="1" max="20" placeholder="Ej: 1">
+            </div>
+            <div class="conf-item"><label class="conf-label">Vueltas</label><input type="number" id="conf-laps" class="conf-input" value="3" min="1"></div>
+            <div class="conf-item"><label class="conf-label">Color</label><input type="color" id="conf-color" value="#ff0000" style="height:35px;"></div>
+            <div class="conf-item"><label class="conf-label">IA Dificultad</label>
+                <select id="conf-diff" class="conf-input"><option value="0.8">Novato</option><option value="1.0" selected>Pro</option><option value="1.1">Leyenda</option></select>
+            </div>
+            
+            <!-- SELECCIÓN DE CIRCUITOS -->
+            <div class="conf-item col-span-2 border-t border-gray-700 pt-2">
+                <label class="conf-label">Circuitos Oficiales</label>
+                <select id="preset-circuits" class="conf-input">
+                    <option value="" selected>-- Seleccionar Circuito --</option>
+                    <!-- AGREGA TUS NUEVOS CIRCUITOS AQUÍ ABAJO -->
+                    <!-- Copia la linea <option...> y cambia el nombre del archivo -->
+                    <option value="circuits/mi casa.mov">Mi Casa GP</option>
+                    <option value="circuits/mi casa largo.mov">Mi Casa Largo</option>
+                    <option value="circuits/thomas raro gp.mp4">Thomas Raro GP</option>
+                    <option value="circuits/calavacitas gp.mp4">Calavacitas GP</option>
+                    <option value="circuits/torroso demonio circuit.mkv">Torroso Demonio Circuit</option>
+                    <option value="circuits/roller coster sslvaje.mkv">Roller Coster Salvaje</option>
+                    <option value="circuits/horror circuit.mkv">Horror Circuit</option>
+                    <option value="circuits/eco rabbit racing.mp4">Eco Rabbit Racing</option>
+                    <option value="circuits/barcelo race.mkv">Barcelo Race</option>
+                    <option value="circuits/rabbit cdmx 1.mkv">Rabbit CDMX 1</option>
+                    <option value="circuits/calle h manzana 2.mov">Calle H Manzana 2</option>
+                    <option value="circuits/rabbit brockhaven.mkv">Rabbit Brockhaven</option>
+                    <!-- FIN DE LA LISTA DE CIRCUITOS -->
+                </select>
+            </div>
+
+            <!-- CARGA MANUAL -->
+            <div class="conf-item col-span-2">
+                <label class="conf-label">Video de Circuito Personalizado (URL)</label>
+                <input type="text" id="video-url" class="conf-input" placeholder="O pega un link directo...">
+                <label for="file-upload" class="text-xs text-blue-400 cursor-pointer mt-1 block text-center border border-blue-900 p-2 rounded bg-gray-900">📂 Subir Video Local</label>
+                <input type="file" id="file-upload" accept="video/*" style="display:none">
+            </div>
+        </div>
+        <button class="start-btn" id="start-btn">RACE!</button>
+    </div>
+
+    <!-- GAME UI -->
+    <div id="game-container">
+        <div id="video-layer"><video id="main-video" muted playsinline webkit-playsinline><source src="" type="video/mp4"></video></div>
+        <div id="canvas-layer"></div>
+
+        <div id="ui-layer">
+            <!-- Steering Touch Zone -->
+            <div id="steering-zone"></div>
+
+            <!-- ALERTS -->
+            <div id="alert-overlay">SC DEPLOYED</div>
+            
+            <!-- TIMER -->
+            <div id="timer-overlay">
+                <div class="timer-label">GRID WALK</div>
+                <div class="timer-text" id="countdown-text">05:00</div>
+                <button id="skip-btn">SKIP</button>
+            </div>
+
+            <!-- LIGHTS -->
+            <div id="lights-container">
+                <div class="light-column"><div id="light-1" class="light-bulb"></div></div>
+                <div class="light-column"><div id="light-2" class="light-bulb"></div></div>
+                <div class="light-column"><div id="light-3" class="light-bulb"></div></div>
+                <div class="light-column"><div id="light-4" class="light-bulb"></div></div>
+                <div class="light-column"><div id="light-5" class="light-bulb"></div></div>
+            </div>
+
+            <div class="race-info">
+                <div class="lap-text">LAP <span id="lap-disp">0</span>/<span id="total-laps-disp">--</span></div>
+                <div class="pos-text">POS: <span id="pos-disp" class="text-white">--</span></div>
+                <div id="status-msg" class="text-xs text-yellow-400 mt-1">PRE-RACE</div>
+            </div>
+
+            <div class="dashboard">
+                <div class="gauge-box">
+                    <div class="gear-display" id="gear-disp">N</div>
+                    <span class="label">GEAR</span>
+                </div>
+                <div class="gauge-box" style="align-items: flex-start;">
+                    <div class="value text-yellow-400" id="speed-disp">0</div>
+                    <span class="label">KM/H</span>
+                    <div class="rpm-bar-container"><div id="rpm-bar" class="rpm-bar"></div></div>
+                </div>
+            </div>
+
+            <div class="controls-area interactive">
+                <button class="game-btn" id="btn-down">▼</button>
+                <button class="game-btn pedal brake" id="btn-brake">||</button>
+                <button class="game-btn pedal gas" id="btn-gas">GO</button>
+                <button class="game-btn" id="btn-up">▲</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const TRACK_LENGTH = 5000; 
+        let TOTAL_LAPS = 3;
+        
+        const state = {
+            mode: 'MENU', 
+            rpm: 0, speed: 0, distance: 0, lap: 0, gear: 0, gas: 0, brake: 0,
+            maxRpm: 13500, idleRpm: 3000, maxSpeed: 360, 
+            engineOn: false, position: 1, 
+            lane: 0, targetLane: 0,
+            
+            gridOrder: [], 
+            gridReleaseIndex: 0,
+            safetyCarActive: false,
+            scDistance: 0
+        };
+
+        let rivals = []; 
+        let safetyCarMesh; 
+        let playerColor = 0xff0000;
+        const gears = [0, 0.15, 0.28, 0.42, 0.55, 0.68, 0.79, 0.89, 1.0]; 
+
+        // --- AUDIO ---
+        let audioCtx, masterGain, engineOsc1, engineOsc2, noiseGain;
+        let rivalPanner;
+
+        function initAudio() {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AC();
+            const b = audioCtx.createBuffer(1,1,22050); const s=audioCtx.createBufferSource(); s.buffer=b; s.connect(audioCtx.destination); s.start(0);
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+
+            masterGain = audioCtx.createGain(); masterGain.gain.value = 0.4; masterGain.connect(audioCtx.destination);
+            
+            const mkOsc = (t, d=0) => { const o=audioCtx.createOscillator(); o.type=t; o.detune.value=d; o.start(); return o; };
+            const mkGain = (n) => { const g=audioCtx.createGain(); g.gain.value=0; g.connect(n); return g; };
+            
+            engineOsc1 = mkOsc('sawtooth'); const g1 = mkGain(masterGain); engineOsc1.connect(g1); engineOsc1.gainNode = g1;
+            engineOsc2 = mkOsc('square', 10); const g2 = mkGain(masterGain); engineOsc2.connect(g2); engineOsc2.gainNode = g2;
+            
+            const bSize = audioCtx.sampleRate; const buf = audioCtx.createBuffer(1, bSize, audioCtx.sampleRate);
+            const d = buf.getChannelData(0); for(let i=0;i<bSize;i++) d[i]=Math.random()*2-1;
+            const noise = audioCtx.createBufferSource(); noise.buffer=buf; noise.loop=true; noise.start();
+            const fil = audioCtx.createBiquadFilter(); fil.frequency.value=600; noise.connect(fil);
+            noiseGain = mkGain(masterGain); fil.connect(noiseGain);
+
+            rivalPanner = audioCtx.createStereoPanner();
+            const rOsc = mkOsc('sawtooth', -5); 
+            const rGain = audioCtx.createGain(); rGain.gain.value = 0;
+            rOsc.connect(rGain); rGain.connect(rivalPanner); rivalPanner.connect(masterGain);
+            state.rivalSound = { osc: rOsc, gain: rGain, panner: rivalPanner };
+        }
+
+        function updateAudio() {
+            if(!state.engineOn) return;
+            const freq = 50 + (state.rpm * 0.025);
+            engineOsc1.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.1);
+            engineOsc2.frequency.setTargetAtTime(freq*1.5, audioCtx.currentTime, 0.1);
+            const load = state.gas?1:0.5;
+            engineOsc1.gainNode.gain.setTargetAtTime(0.3*load, audioCtx.currentTime, 0.1);
+            engineOsc2.gainNode.gain.setTargetAtTime(0.2*load, audioCtx.currentTime, 0.1);
+            noiseGain.gain.setTargetAtTime(0.1+(state.rpm/20000), audioCtx.currentTime, 0.1);
+
+            let closestDist = 1000;
+            let closestR = null;
+            rivals.forEach(r => {
+                let d = r.distance - state.distance;
+                if(d > TRACK_LENGTH/2) d -= TRACK_LENGTH;
+                if(d < -TRACK_LENGTH/2) d += TRACK_LENGTH;
+                if(Math.abs(d) < Math.abs(closestDist)) { closestDist = d; closestR = r; }
+            });
+
+            if(closestR && Math.abs(closestDist) < 50 && !closestR.crashed) {
+                const vol = Math.max(0, 1 - (Math.abs(closestDist)/40)); 
+                state.rivalSound.gain.gain.setTargetAtTime(vol * 0.4, audioCtx.currentTime, 0.1);
+                const relSpeed = (closestR.speed - state.speed); 
+                const doppler = (closestDist > 0 ? -1 : 1) * (relSpeed * 0.5); 
+                const rFreq = 200 + (closestR.speed * 0.5) + doppler;
+                state.rivalSound.osc.frequency.setTargetAtTime(rFreq, audioCtx.currentTime, 0.1);
+                const laneDiff = (closestR.lane - state.lane) * 0.3;
+                state.rivalSound.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, laneDiff)), audioCtx.currentTime, 0.1);
+            } else {
+                state.rivalSound.gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+            }
+        }
+
+        // --- VIDEO ---
+        const videoElement = document.getElementById('main-video');
+        let videoSource = null;
+        
+        document.getElementById('file-upload').addEventListener('change', (e) => { 
+            if(e.target.files[0]) {
+                videoSource = URL.createObjectURL(e.target.files[0]);
+                document.getElementById('video-url').value = "";
+                document.getElementById('preset-circuits').value = "";
+            }
+        });
+
+        document.getElementById('preset-circuits').addEventListener('change', (e) => {
+            if (e.target.value) {
+                document.getElementById('video-url').value = e.target.value;
+                videoSource = null; 
+            }
+        });
+
+        videoElement.onended = function() {
+            if (state.mode === 'FINISHED' || state.mode === 'WAITING' || state.mode === 'CRASHED') return;
+            
+            if (state.mode === 'FORMATION') { 
+                enterGridMode(); 
+                return; 
+            }
+            
+            if (state.mode === 'RACING' || state.mode === 'SC') {
+                state.lap++;
+                if (state.lap > TOTAL_LAPS) {
+                    state.mode = 'FINISHED';
+                    document.getElementById('status-msg').innerText = "RACE FINISHED!";
+                    document.getElementById('status-msg').className = "text-2xl text-green-400 font-bold animate-bounce";
+                    videoElement.pause(); 
+                } else {
+                    document.getElementById('status-msg').innerText = "LAP " + state.lap;
+                    document.getElementById('lap-disp').innerText = state.lap;
+                    videoElement.currentTime = 0;
+                    videoElement.play().catch(e => {});
+                }
+            }
+        };
+
+        function updateVideo() {
+            if(!videoElement.src || !videoElement.duration || state.mode === 'FINISHED' || state.mode === 'CRASHED') {
+                if(state.mode === 'CRASHED' && !videoElement.paused) videoElement.pause();
+                return;
+            }
+            
+            let baseSpeed = 250;
+            if (state.mode === 'FORMATION') baseSpeed = 150; 
+            if (state.mode === 'SC') baseSpeed = 100;
+
+            let rate = state.speed / baseSpeed;
+            if(rate < 0.1) rate = 0.1; if(rate > 3.0) rate = 3.0;
+
+            const shouldPlay = state.speed > 5 && (state.mode === 'RACING' || state.mode === 'FORMATION' || state.mode === 'SC');
+
+            if(shouldPlay) {
+                if(videoElement.paused) { var p = videoElement.play(); if (p) p.catch(e => {}); }
+                if (Math.abs(videoElement.playbackRate - rate) > 0.1) videoElement.playbackRate = rate;
+            } else {
+                if(!videoElement.paused) videoElement.pause();
+            }
+        }
+
+        // --- GAMEPLAY ---
+        function deploySafetyCar() {
+            if(state.safetyCarActive || state.mode !== 'RACING') return;
+            state.mode = 'SC'; state.safetyCarActive = true;
+            
+            // SC logic: Find leader
+            let maxDist = state.distance;
+            rivals.forEach(r => { if(r.distance > maxDist) maxDist = r.distance; });
+            state.scDistance = maxDist + 50; // 50m ahead of leader
+            
+            const alert = document.getElementById('alert-overlay');
+            alert.innerText = "SAFETY CAR DEPLOYED"; alert.className = "alert-sc"; alert.style.display = "block";
+            document.getElementById('status-msg').innerText = "SLOW DOWN - NO OVERTAKING"; document.getElementById('status-msg').style.color = "orange";
+            setTimeout(retireSafetyCar, 15000);
+        }
+
+        function retireSafetyCar() {
+            if(!state.safetyCarActive) return;
+            const alert = document.getElementById('alert-overlay');
+            alert.innerText = "SAFETY CAR IN THIS LAP";
+            setTimeout(() => {
+                state.safetyCarActive = false; state.mode = 'RACING';
+                alert.style.display = "none";
+                document.getElementById('status-msg').innerText = "GREEN FLAG"; document.getElementById('status-msg').style.color = "#00ff00";
+                state.scDistance += 10000; 
+            }, 3000);
+        }
+
+        function crashPlayer() {
+            state.mode = 'CRASHED'; state.speed = 0; state.rpm = 0; videoElement.pause();
+            const alert = document.getElementById('alert-overlay');
+            alert.innerHTML = "CRITICAL DAMAGE<br>GAME OVER"; alert.className = "alert-crash"; alert.style.display = "block";
+            playerCar.rotation.y = Math.PI/4; playerCar.rotation.z = 0.2;
+        }
+
+        // --- 3D SCENE ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(50, window.innerWidth/window.innerHeight, 0.1, 2000);
+        const renderer = new THREE.WebGLRenderer({ alpha:true, antialias:true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.getElementById('canvas-layer').appendChild(renderer.domElement);
+        const light = new THREE.DirectionalLight(0xffffff, 1); light.position.set(10,20,10); scene.add(light);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+
+        function createCar(color) {
+            const g = new THREE.Group();
+            const mP = new THREE.MeshStandardMaterial({color:color, roughness:0.3, metalness:0.5});
+            const mD = new THREE.MeshStandardMaterial({color:0x222222});
+            const mW = new THREE.MeshStandardMaterial({color:0xffffff});
+            const b = new THREE.Mesh(new THREE.BoxGeometry(1, 0.3, 3), mP); b.position.y=0.3; g.add(b);
+            const nw = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.1, 0.5), mD); nw.position.set(0,0.15,1.5); g.add(nw);
+            const rw = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 0.5), mD); rw.position.set(0,0.8,-1.4); g.add(rw);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.25), mW); head.position.set(0,0.7,0); g.add(head);
+            const earGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.4, 8);
+            const earL = new THREE.Mesh(earGeo, mW); earL.position.set(0.1, 1.1, 0); earL.rotation.set(0, 0, 0.3); g.add(earL);
+            const earR = new THREE.Mesh(earGeo, mW); earR.position.set(-0.1, 1.1, 0); earR.rotation.set(0, 0, -0.3); g.add(earR);
+            g.wheels = [];
+            [ [0.8, 1.5], [-0.8, 1.5], [0.9, -1.2], [-0.9, -1.2] ].forEach(p => {
+                const w = new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.35,0.4,16), mD);
+                w.rotation.z=Math.PI/2; w.position.set(p[0],0.35,p[1]); g.add(w); g.wheels.push(w);
+            });
+            return g;
+        }
+
+        function createSafetyCar() {
+            const g = new THREE.Group();
+            const mSilver = new THREE.MeshStandardMaterial({color:0xaaaaaa, metalness:0.8, roughness:0.2});
+            const mOrange = new THREE.MeshBasicMaterial({color:0xffaa00});
+            const b = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 3.2), mSilver); b.position.y=0.4; g.add(b);
+            const l = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.15, 0.2), mOrange); l.position.set(0, 0.8, 0); g.add(l);
+            g.wheels = [];
+            [ [0.9, 1.5], [-0.9, 1.5], [0.9, -1.2], [-0.9, -1.2] ].forEach(p => {
+                const w = new THREE.Mesh(new THREE.CylinderGeometry(0.38,0.38,0.4,16), new THREE.MeshStandardMaterial({color:0x111}));
+                w.rotation.z=Math.PI/2; w.position.set(p[0],0.35,p[1]); g.add(w); g.wheels.push(w);
+            });
+            return g;
+        }
+
+        let playerCar; 
+
+        // --- INIT ---
+        function startGame() {
+            initAudio();
+            if(videoElement.src) {
+                videoElement.play().then(() => { videoElement.pause(); videoElement.currentTime = 0; }).catch(e => {});
+            }
+            
+            const rCount = parseInt(document.getElementById('conf-rivals').value);
+            TOTAL_LAPS = parseInt(document.getElementById('conf-laps').value);
+            playerColor = parseInt(document.getElementById('conf-color').value.replace('#','0x'));
+            const diff = parseFloat(document.getElementById('conf-diff').value);
+            const vUrl = document.getElementById('video-url').value;
+            
+            let startPos = parseInt(document.getElementById('conf-pos').value);
+            if (startPos < 1) startPos = 1;
+            if (startPos > rCount + 1) startPos = rCount + 1; 
+
+            document.getElementById('total-laps-disp').innerText = TOTAL_LAPS;
+
+            if(videoSource) videoElement.src = videoSource;
+            else if(vUrl) videoElement.src = vUrl;
+
+            playerCar = createCar(playerColor);
+            scene.add(playerCar);
+            camera.position.set(0, 2.5, -5); camera.lookAt(0,0,5);
+
+            safetyCarMesh = createSafetyCar();
+            safetyCarMesh.visible = false;
+            scene.add(safetyCarMesh);
+
+            rivals = [];
+            state.gridOrder = [];
+            
+            const totalCars = rCount + 1;
+            
+            for(let p = 1; p <= totalCars; p++) {
+                const dist = 20 + ((totalCars - p) * 12);
+                
+                if (p === startPos) {
+                    state.distance = dist;
+                    state.gridOrder.push({ type: 'player', distance: dist });
+                } else {
+                    const lane = (Math.random() * 8) - 4; 
+                    const baseSpeed = (280 + Math.random()*40) * diff; 
+                    const mesh = createCar(Math.random() * 0xffffff);
+                    scene.add(mesh);
+                    rivals.push({ 
+                        speed: baseSpeed, 
+                        distance: dist, 
+                        lane: lane, targetLane: lane,
+                        mesh: mesh, started: false, crashed: false
+                    });
+                    state.gridOrder.push({ type: 'rival', index: rivals.length - 1, distance: dist });
+                }
+            }
+            
+            state.gridOrder.sort((a, b) => b.distance - a.distance);
+            state.gridReleaseIndex = 0;
+
+            document.getElementById('start-screen').style.display = 'none';
+            state.engineOn = true;
+            state.rpm = 3000;
+            state.lane = 0;
+            
+            loop();
+            startWaitingTimer();
+        }
+
+        function handleSteering(x) {
+            const norm = (x / window.innerWidth) * 2 - 1;
+            let val = norm;
+            if(Math.abs(val) < 0.1) val = 0;
+            state.targetLane = -val * 5; 
+        }
+
+        const steerZone = document.getElementById('steering-zone');
+        steerZone.addEventListener('mousemove', (e) => { handleSteering(e.clientX); });
+        steerZone.addEventListener('touchmove', (e) => { e.preventDefault(); handleSteering(e.touches[0].clientX); }, {passive: false});
+
+        function updatePhysics() {
+            if(!state.engineOn || state.mode === 'FINISHED') return;
+            if(state.mode === 'CRASHED') return; 
+
+            state.lane += (state.targetLane - state.lane) * 0.1;
+
+            let canDrive = false;
+            let speedLimit = 999;
+
+            if(state.mode === 'FORMATION' || state.mode === 'RACING' || state.mode === 'SC') {
+                canDrive = true;
+                if (state.mode === 'FORMATION') speedLimit = 120;
+                if (state.mode === 'SC') speedLimit = 110;
+            }
+
+            if(state.gas>0) {
+                if(state.gear === 0) state.rpm += 800;
+                else {
+                    let torque = 400 * (1.2 - (state.rpm/state.maxRpm));
+                    state.rpm += torque;
+                }
+            } else { state.rpm -= 200; }
+            if(state.brake) state.rpm -= 400;
+            
+            if(state.rpm > state.maxRpm) state.rpm = state.maxRpm - 500 + Math.random()*500;
+            if(state.rpm < state.idleRpm) state.rpm = state.idleRpm;
+
+            if(canDrive) {
+                const ratio = gears[state.gear];
+                let target = (state.rpm/state.maxRpm) * (state.maxSpeed*ratio);
+                if(target > speedLimit) target = speedLimit;
+                
+                if(state.gear>0) state.speed += (target - state.speed)*0.05;
+                else state.speed *= 0.99;
+                if(state.brake) state.speed *= 0.95;
+            } else {
+                state.speed *= 0.9;
+                if(state.speed < 1) state.speed = 0;
+            }
+
+            const moveStep = (state.speed / 3.6) * (1/60);
+            state.distance += moveStep;
+
+            if(state.safetyCarActive) state.scDistance += (100/3.6)*(1/60);
+
+            rivals.forEach((r, idx) => {
+                if (!r.started || r.crashed) return;
+
+                let tSpeed = r.speed;
+                if(state.mode === 'FORMATION_SEQ' || state.mode === 'FORMATION') tSpeed = 110;
+                if(state.mode === 'GRID') tSpeed = 0;
+                if(state.mode === 'SC') tSpeed = 100; 
+
+                const rStep = (tSpeed / 3.6) * (1/60);
+                r.distance += rStep;
+
+                if (state.mode === 'RACING' && Math.abs(r.lane - r.targetLane) < 0.1) {
+                    const lookAheadDist = 50;
+                    const carAhead = rivals.find(other => 
+                        other !== r && !other.crashed &&
+                        other.distance > r.distance && other.distance < r.distance + lookAheadDist && 
+                        Math.abs(other.lane - r.lane) < 1.2
+                    );
+                    let playerDist = state.distance - r.distance;
+                    if(playerDist < -4000) playerDist += 5000;
+                    const playerAhead = (playerDist > 0 && playerDist < lookAheadDist && Math.abs(state.lane - r.lane) < 1.2);
+
+                    if (carAhead || playerAhead) {
+                        let leftScore = 0; let rightScore = 0;
+                        const leftLane = r.lane - 2.5;
+                        if (leftLane >= -4.5) {
+                            const blockedLeft = rivals.some(o => Math.abs(o.distance - r.distance) < 20 && Math.abs(o.lane - leftLane) < 1.5);
+                            if (!blockedLeft) leftScore = 10;
+                        } else leftScore = -100;
+
+                        const rightLane = r.lane + 2.5;
+                        if (rightLane <= 4.5) {
+                            const blockedRight = rivals.some(o => Math.abs(o.distance - r.distance) < 20 && Math.abs(o.lane - rightLane) < 1.5);
+                            if (!blockedRight) rightScore = 10;
+                        } else rightScore = -100;
+
+                        if (leftScore > 0 || rightScore > 0) {
+                            if (leftScore > rightScore) r.targetLane = r.lane - 2.5;
+                            else if (rightScore > leftScore) r.targetLane = r.lane + 2.5;
+                            else r.targetLane = (Math.random() > 0.5) ? r.lane - 2.5 : r.lane + 2.5;
+                        }
+                    }
+                }
+                r.lane += (r.targetLane - r.lane) * 0.05;
+
+                if(state.mode === 'RACING') {
+                    for(let j=idx+1; j<rivals.length; j++) {
+                        const other = rivals[j];
+                        if(other.crashed) continue;
+                        const dDist = Math.abs(r.distance - other.distance);
+                        const dLane = Math.abs(r.lane - other.lane);
+                        if(dDist < 3.0 && dLane < 0.6) { r.crashed = true; other.crashed = true; deploySafetyCar(); }
+                    }
+                    let delta = r.distance - state.distance;
+                    while(delta > 2500) delta -= 5000; while(delta < -2500) delta += 5000;
+                    if (Math.abs(delta) < 3.0 && Math.abs(r.lane - state.lane) < 0.8) crashPlayer();
+                }
+            });
+
+            if (state.safetyCarActive) {
+                let scDelta = state.scDistance - state.distance;
+                while(scDelta > 2500) scDelta -= 5000; while(scDelta < -2500) scDelta += 5000;
+                if (Math.abs(scDelta) < 3.5 && Math.abs(0 - state.lane) < 1.0) crashPlayer();
+            }
+
+            let myPos = 1;
+            rivals.forEach(r => { if (!r.crashed && r.distance > state.distance) myPos++; });
+            state.position = myPos;
+
+            document.getElementById('speed-disp').innerText = Math.floor(state.speed);
+            document.getElementById('rpm-bar').style.width = (state.rpm/state.maxRpm*100)+'%';
+            document.getElementById('gear-disp').innerText = state.gear===0?'N':state.gear;
+            document.getElementById('lap-disp').innerText = Math.min(state.lap, TOTAL_LAPS);
+            document.getElementById('pos-disp').innerText = state.position + "/" + (rivals.length+1);
+        }
+
+        function updateVisuals() {
+            playerCar.wheels.forEach(w => w.rotation.x -= state.speed*0.001);
+            const vib = state.rpm/1000000;
+            playerCar.position.x = state.lane; 
+            playerCar.rotation.z = (state.lane - state.targetLane) * 0.1;
+            playerCar.position.y = Math.sin(Date.now()*0.5)*vib;
+            const shake = Math.max(0, (state.speed-200)*0.0001);
+            camera.position.x = state.lane + (Math.random()-0.5)*shake; 
+
+            rivals.forEach(r => {
+                let delta = r.distance - state.distance;
+                while(delta > TRACK_LENGTH/2) delta -= TRACK_LENGTH;
+                while(delta < -TRACK_LENGTH/2) delta += TRACK_LENGTH;
+
+                if(Math.abs(delta) < 800) {
+                    r.mesh.visible = true;
+                    r.mesh.position.z = delta; 
+                    r.mesh.position.x = r.lane;
+                    if (r.crashed) { r.mesh.rotation.y += 0.05; r.mesh.position.y = 0.2; } 
+                    else {
+                        r.mesh.rotation.y = 0;
+                        let rSpd = (state.mode === 'GRID' || state.mode === 'WAITING') ? 0 : r.speed;
+                        r.mesh.wheels.forEach(w => w.rotation.x -= rSpd*0.001);
+                    }
+                } else { r.mesh.visible = false; }
+            });
+
+            if(state.safetyCarActive) {
+                let scDelta = state.scDistance - state.distance;
+                while(scDelta > TRACK_LENGTH/2) scDelta -= TRACK_LENGTH;
+                while(scDelta < -TRACK_LENGTH/2) scDelta += TRACK_LENGTH;
+                if(Math.abs(scDelta) < 800) {
+                    safetyCarMesh.visible = true;
+                    safetyCarMesh.position.z = scDelta;
+                } else { safetyCarMesh.visible = false; }
+            } else { safetyCarMesh.visible = false; }
+
+            renderer.render(scene, camera);
+        }
+
+        // --- HELPERS ---
+        let waitTimer = 300;
+        let timerInterval;
+        function startWaitingTimer() {
+            state.mode = 'WAITING';
+            document.getElementById('timer-overlay').style.display = 'block';
+            updateTimerDisplay();
+            timerInterval = setInterval(() => {
+                waitTimer--;
+                updateTimerDisplay();
+                if(waitTimer <= 0) finishWaiting();
+            }, 1000);
+        }
+        function updateTimerDisplay() {
+            const m = Math.floor(waitTimer / 60).toString().padStart(2, '0');
+            const s = (waitTimer % 60).toString().padStart(2, '0');
+            document.getElementById('countdown-text').innerText = `${m}:${s}`;
+        }
+        document.getElementById('skip-btn').onclick = finishWaiting;
+        function finishWaiting() {
+            clearInterval(timerInterval);
+            document.getElementById('timer-overlay').style.display = 'none';
+            startFormationSequence();
+        }
+
+        function startFormationSequence() {
+            state.mode = 'FORMATION_SEQ';
+            document.getElementById('status-msg').innerText = "FORMATION SEQ...";
+            releaseNextCar();
+        }
+
+        function releaseNextCar() {
+            if (state.mode !== 'FORMATION_SEQ') return;
+            
+            if (state.gridReleaseIndex < state.gridOrder.length) {
+                const nextEntity = state.gridOrder[state.gridReleaseIndex];
+                
+                if (nextEntity.type === 'player') {
+                    document.getElementById('status-msg').innerText = "FORMATION LAP STARTED";
+                    document.getElementById('status-msg').style.color = "#00ff00";
+                    state.mode = 'FORMATION';
+                } else {
+                    const r = rivals[nextEntity.index];
+                    r.started = true;
+                    document.getElementById('status-msg').innerText = `CAR ${state.gridReleaseIndex + 1} AWAY...`;
+                    state.gridReleaseIndex++;
+                    setTimeout(releaseNextCar, 1500);
+                }
+            }
+        }
+
+        function enterGridMode() {
+            state.mode = 'GRID';
+            state.speed = 0; state.gear = 0; 
+            state.gridOrder.forEach(entity => {
+                if (entity.type === 'player') state.distance = entity.distance;
+                else rivals[entity.index].distance = entity.distance;
+            });
+            rivals.forEach(r => r.started = true);
+            document.getElementById('status-msg').innerText = "GRID READY";
+            document.getElementById('status-msg').style.color = "#fff";
+            videoElement.pause(); videoElement.currentTime = 0;
+            document.getElementById('lights-container').style.display = 'flex';
+            setTimeout(startLightSequence, 2000);
+        }
+
+        function startLightSequence() {
+            let s = 0;
+            const ints = setInterval(() => {
+                if(s<5) { document.getElementById('light-'+(s+1)).classList.add('on'); s++; }
+                else {
+                    clearInterval(ints);
+                    setTimeout(() => {
+                        document.querySelectorAll('.light-bulb').forEach(b => b.classList.remove('on'));
+                        lightsOut();
+                    }, 1000 + Math.random()*2000);
+                }
+            }, 1000);
+        }
+
+        function lightsOut() {
+            state.mode = 'RACING';
+            state.lap = 1;
+            document.getElementById('status-msg').innerText = "LIGHTS OUT!";
+            document.getElementById('status-msg').style.color = "#00ff00";
+            
+            // FORCE VIDEO RESET AND LAP 1 START
+            videoElement.currentTime = 0;
+            videoElement.play().catch(e=>{});
+            
+            document.getElementById('lap-disp').innerText = "1";
+            
+            setTimeout(() => { 
+                document.getElementById('lights-container').style.display = 'none';
+                document.getElementById('status-msg').innerText = "LAP 1";
+                document.getElementById('status-msg').style.color = "#fff";
+            }, 2000);
+        }
+
+        // INPUTS
+        function shift(d) { 
+            const prev = state.gear;
+            state.gear += d; if(state.gear<0)state.gear=0; if(state.gear>8)state.gear=8; 
+            if(prev !== state.gear && state.gear !== 0) {
+                if(d>0) state.rpm *= 0.7; else { state.rpm *= 1.3; if(state.rpm>state.maxRpm) state.rpm=state.maxRpm; }
+            }
+        }
+        window.addEventListener('keydown', e => {
+            if(e.key==='ArrowUp'||e.key==='w') state.gas=1;
+            if(e.key==='ArrowDown'||e.key==='s') state.brake=1;
+            if(e.key==='ArrowRight'||e.key==='d') shift(1);
+            if(e.key==='ArrowLeft'||e.key==='a') shift(-1);
+        });
+        window.addEventListener('keyup', e => {
+            if(e.key==='ArrowUp'||e.key==='w') state.gas=0;
+            if(e.key==='ArrowDown'||e.key==='s') state.brake=0;
+        });
+        
+        const setupBtn = (id, downFn, upFn) => { 
+            const el = document.getElementById(id); 
+            const start = (e) => { e.preventDefault(); downFn(); el.style.transform = "scale(0.9)"; };
+            const end = (e) => { e.preventDefault(); upFn(); el.style.transform = "scale(1)"; };
+            el.addEventListener('mousedown', start); el.addEventListener('mouseup', end);
+            el.addEventListener('touchstart', start, {passive: false}); el.addEventListener('touchend', end, {passive: false});
+        };
+        setupBtn('btn-gas', ()=>state.gas=1, ()=>state.gas=0);
+        setupBtn('btn-brake', ()=>state.brake=1, ()=>state.brake=0);
+        const clickBtn = (id, fn) => {
+            const el = document.getElementById(id);
+            const trig = (e) => { e.preventDefault(); fn(); el.style.transform = "scale(0.9)"; setTimeout(()=>el.style.transform="scale(1)", 100); };
+            el.addEventListener('mousedown', trig); el.addEventListener('touchstart', trig, {passive:false});
+        };
+        clickBtn('btn-up', ()=>shift(1)); clickBtn('btn-down', ()=>shift(-1));
+        
+        document.getElementById('start-btn').onclick = startGame;
+
+        function loop() {
+            requestAnimationFrame(loop);
+            updatePhysics();
+            updateVisuals();
+            updateAudio();
+            updateVideo();
+        }
+        window.onresize = () => { camera.aspect=window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth,window.innerHeight); };
+    </script>
+</body>
+</html>
